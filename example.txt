@@ -1,0 +1,28 @@
+[k8s-Cluster]
+WorkerNode1     ansible_host=WorkerNode1.local ansible_user=root1    ansible_ssh_pass=root
+WorkerNode2     ansible_host=WorkerNode2.local ansible_user=root1    ansible_ssh_pass=root
+ControleNode1       ansible_host=ControleNode1.local ansible_user=root1     ansible_ssh_pass=root
+ControleNode2       ansible_host=ControleNode2.local ansible_user=root1    ansible_ssh_pass=root
+ControleNode3       ansible_host=ControleNode3.local ansible_user=root1    ansible_ssh_pass=root
+# WorkerNode1     ansible_host=192.168.0.11 ansible_user=root1    ansible_ssh_key_file=*(path)
+
+[local-cluster]
+Chef ansible_host=monitoring.local ansible_user=mr-p1gnum   ansible_ssh_pass=K1!!Joe1990 ansible_ssh_port=25522
+Supermicro ansible_host=supermicro ansible_user=mr-p1gnum   ansible_ssh_pass=K1!!Joe1990 ansible_ssh_port=25523
+
+[staging_DB]
+192.168.1.1
+192.168.1.2
+
+[staging_APP]
+192.168.2.1
+192.168.2.2
+
+[staging_WEB]
+192.168.3.1
+192.168.3.2
+
+[staging_ALL:children]
+staging_WEB
+staging_APP
+staging_DB

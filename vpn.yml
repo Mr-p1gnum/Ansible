@@ -1,0 +1,5 @@
+- name: Установка VPN на кластер
+  hosts: k8s-Cluster
+  become: yes
+  tasks:
+    -name

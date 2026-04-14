@@ -1,0 +1,155 @@
+- name: Задание имен хостов
+  hosts: WorkerNode1
+  become: yes
+  tasks:
+    - name:
+      command: hostnamectl set-hostname workernode1.local
+
+- name: Задание имен хостов
+  hosts: WorkerNode2
+  become: yes
+  tasks:
+    - name:
+      command: hostnamectl set-hostname workernode2.local
+
+- name: Задание имен хостов
+  hosts: ConroleNode1
+  become: yes
+  tasks:
+    - name:
+      command: hostnamectl set-hostname conrolenode1.local
+
+- name: Задание имен хостов
+  hosts: ConroleNode2
+  become: yes
+  tasks:
+    - name:
+      command: hostnamectl set-hostname conrolenode2.local
+
+- name: Задание имен хостов
+  hosts: ConroleNode3
+  become: yes
+  tasks:
+    - name:
+      command: hostnamectl set-hostname conrolenode3.local
+
+- name: Подготовка всего кластера
+  hosts: k8s-Cluster
+  become: yes
+  vars:
+    KUB_VER: '1.33'
+    debug:
+
+  tasks:
+    - name: Update && upgrade
+      shell: |
+        apt update && apt -y upgrade
+        apt install -y curl apt-transport-https git iptables-persistent docker.io
+
+    - name: Preparing
+      shell: |
+          swapoff -a
+          sed -i '/swap.img/s/^/#/' /etc/fstab
+          echo "br_netfilter" >> /etc/modules-load.d/k8s.conf
+          echo "overlay" >> /etc/modules-load.d/k8s.conf
+          modprobe br_netfilter
+          modprobe overlay
+          echo "net.bridge.bridge-nf-call-ip6tables = 1" >> /etc/sysctl.d/k8s.conf
+          echo "net.bridge.bridge-nf-call-iptables = 1" >> /etc/sysctl.d/k8s.conf
+          sysctl --system
+
+    - name: Result commands
+      shell: |
+        lsmod | egrep "br_netfilter|overlay"
+      register: lsmod
+
+    - name: Viewing the result
+      debug:
+        var: lsmod.stdout_lines
+
+    - name: Starts system docker
+      shell: |
+        systemctl enable docker
+        cat << EOF > /etc/docker/daemon.json
+        {
+        "exec-opts": ["native.cgroupdriver=systemd"],
+        "log-driver": "json-file",
+        "log-opts": {
+        "max-size": "100m"
+          },
+        "storage-driver": "overlay2"
+        }
+        EOF
+        systemctl restart docker
+
+    - name: Скачать ключ репозитория Kubernetes
+      get_url:
+        url: https://pkgs.k8s.io/core:/stable:/v{{ KUB_VER }}/deb/Release.key
+        dest: /tmp/kubernetes-release.key
+        mode: '0644'
+
+    - name: Импортировать GPG-ключ
+      command: gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg /tmp/kubernetes-release.key
+      args:
+        creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+    - name: Добавить репозиторий Kubernetes
+      apt_repository:
+        repo: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v{{ KUB_VER }}/deb/ /"
+        state: present
+        update_cache: yes
+
+    - name: Очистить возможные блокировки apt
+      shell: |
+        pkill -9 apt apt-get || true
+        rm -f /var/lib/dpkg/lock-frontend
+        rm -f /var/lib/dpkg/lock
+        rm -f /var/cache/apt/archives/lock
+        dpkg --configure -a
+      changed_when: false
+
+    - name: Installing k8s
+      apt:
+        name:
+         - kubelet
+         - kubeadm
+         - kubectl
+        state: latest
+
+    - name: Проверка скачивания
+      command: kubectl version --client --output=yaml
+      register: kubectl_yaml
+
+    - name: Viewing
+      debug:
+        var: kubectl_yaml.stdout_lines
+
+- name: Настройка Controle
+  hosts: k8s-controle
+  become: yes
+  tasks:
+    - name: Брандмауэр
+      shell: |
+        iptables -I INPUT 1 -p tcp --match multiport --dports 6443,2379:2380,10250:10252 -j ACCEPT
+        netfilter-persistent save
+
+    - name: Настройка control-plane
+      shell: |
+        kubeadm init --pod-network-cidr=10.244.0.0/28
+        export KUBECONFIG=/etc/kubernetes/admin.conf
+        echo "export KUBECONFIG=/etc/kubernetes/admin.conf" >> /etc/environment
+        kubectl apply -f https://raw.githubusercontent.com/coreos/flannel/master/Documentation/kube-flannel.yml
+
+- name: Настройка worker
+  hosts: k8s-worker
+  become: yes
+  tasks:
+    - name: Брандмауэр
+      shell: |
+        iptables -I INPUT 1 -p tcp --match multiport --dports 10250,30000:32767 -j ACCEPT
+        netfilter-persistent save
+
+    - name: Настройка Worker-plane
+      shell: |
+        kubeadm token create --print-join-command
+      register: token_k8s
